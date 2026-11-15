@@ -538,6 +538,16 @@
       s.src=url; document.body.appendChild(s);
     });
   }
+  // 保存はPOSTで送る(JSONPのGETはURLが長すぎると通信エラーになるため)。no-corsのため応答は読めないので、送信後にtpl_listで確認する
+  function postAction(payloadObj){
+    var base=apiUrl();
+    if(!base) return Promise.reject(new Error('URL未設定'));
+    return fetch(base, {
+      method:'POST', mode:'no-cors', redirect:'follow',
+      headers:{'Content-Type':'text/plain;charset=utf-8'},
+      body: JSON.stringify(payloadObj)
+    });
+  }
 
   function doSearch(){
     var q=document.getElementById('q').value.trim();
@@ -780,25 +790,32 @@
       setStatus('テンプレート「'+name+'」を読み込みました（'+items.length+'件・最新価格）。');
     }).catch(function(e){ setStatus('読込失敗: '+e.message,true); });
   }
-  function tplPayload(){ return JSON.stringify(items.slice(0,MAX).map(function(x){ return {code:x.code||'', name:x.name||'', psa:!!x.psa, buy:x.buy, img:x.img||'', imgAlt:x.imgAlt||'', rushPrice:(x.rushPrice==null?'':x.rushPrice), manual:!!x.manual}; })); }
+  function tplItems(){ return items.slice(0,MAX).map(function(x){ return {code:x.code||'', name:x.name||'', psa:!!x.psa, buy:x.buy, img:x.img||'', imgAlt:x.imgAlt||'', rushPrice:(x.rushPrice==null?'':x.rushPrice), manual:!!x.manual}; }); }
+  // 保存後に一覧へ反映されたか確認(no-corsで応答が読めないため)
+  function confirmTpl_(name){
+    return jsonp(apiUrl(), {action:'tpl_list'}).then(function(d){ return (d.names||[]).indexOf(name)>-1; }).catch(function(){ return false; });
+  }
   function tplSave(){
     if(!items.length){ setStatus('保存する内容がありません。',true); return; }
     var name=prompt('新しいテンプレート名を入力');
     if(!name) return;
-    setStatus('保存中…');
-    jsonp(apiUrl(), {action:'tpl_save', name:name, items:tplPayload()}).then(function(r){
-      if(r.status==='saved'){ setStatus('テンプレート「'+name+'」を保存しました。'); tplRefresh(); document.getElementById('tplSel').value=name; }
-      else setStatus('保存失敗: '+(r.error||'不明'),true);
+    setStatus('保存中…（'+items.length+'枚）');
+    postAction({action:'tpl_save', name:name, items:tplItems()}).then(function(){
+      return confirmTpl_(name);
+    }).then(function(ok){
+      if(ok){ setStatus('テンプレート「'+name+'」を保存しました。'); tplRefresh(); document.getElementById('tplSel').value=name; }
+      else { setStatus('保存は送信しましたが一覧反映を確認できませんでした。再読込で確認してください。',true); tplRefresh(); }
     }).catch(function(e){ setStatus('保存失敗: '+e.message,true); });
   }
   function tplUpdate(){
     var name=document.getElementById('tplSel').value;
     if(!name){ setStatus('更新するテンプレートを選択してください。',true); return; }
     if(!items.length){ setStatus('保存する内容がありません。',true); return; }
-    setStatus('「'+name+'」を更新中…');
-    jsonp(apiUrl(), {action:'tpl_save', name:name, items:tplPayload()}).then(function(r){
-      if(r.status==='saved') setStatus('テンプレート「'+name+'」を更新しました。');
-      else setStatus('更新失敗: '+(r.error||'不明'),true);
+    setStatus('「'+name+'」を更新中…（'+items.length+'枚）');
+    postAction({action:'tpl_save', name:name, items:tplItems()}).then(function(){
+      return confirmTpl_(name);
+    }).then(function(ok){
+      setStatus(ok?('テンプレート「'+name+'」を更新しました。'):('更新を送信しました。反映されない場合は再読込してください。'), !ok);
     }).catch(function(e){ setStatus('更新失敗: '+e.message,true); });
   }
   function tplDel(){
