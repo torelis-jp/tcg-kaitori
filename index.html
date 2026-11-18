@@ -21,6 +21,8 @@
   .btn{border:0; border-radius:8px; padding:9px 15px; font-family:inherit; font-weight:700; font-size:13px; cursor:pointer; white-space:nowrap}
   .btn-main{background:var(--gold); color:#241c07}
   .btn-sub{background:#2a2a2a; color:var(--ink)}
+  .btn-x{background:#1d9bf0; color:#fff}
+  .xline textarea{flex:1; min-width:220px; background:#0b0b0b; color:#F7F4EC; border:1px solid #333; border-radius:8px; padding:8px 11px; font-family:inherit; font-size:13px; resize:vertical; line-height:1.4}
   .btn:active{transform:translateY(1px)}
   .lbl{font-size:12px; color:var(--muted); font-weight:700}
   .status{font-size:13px; color:#aaa}
@@ -206,6 +208,7 @@
   #epRushAll{ background:#1f6f3a; color:#eafff0; border:0; border-radius:8px; padding:10px 0; font-weight:700; font-size:13px; cursor:pointer; font-family:inherit; }
   #epRushAll:active{ transform:translateY(1px); }
   .ep-rush{ background:#1f6f3a !important; color:#eafff0 !important; }
+  .ep-rush.on{ background:#ffd400 !important; color:#241606 !important; box-shadow:0 0 0 2px rgba(255,255,255,.5) inset; font-weight:700; }
   body.edit-closed #editPanel{ display:none; }
   .epHead{ font-weight:700; color:var(--gold); margin-bottom:8px; font-size:14px; }
   #epCount{ color:#888; font-weight:400; font-size:12px; }
@@ -369,6 +372,12 @@
       <button class="btn btn-sub" onclick="bgReset()">既定に戻す</button>
       <span style="flex:1"></span>
       <button class="btn btn-main" onclick="exportPng()">画像を保存</button>
+      <button class="btn btn-x" onclick="postToX()">Xにポスト</button>
+    </div>
+    <div class="line xline">
+      <span class="lbl">X投稿文</span>
+      <textarea id="xtext" rows="2" placeholder="X投稿画面に自動入力される固定文" oninput="saveXText(false)"></textarea>
+      <button class="btn btn-sub" onclick="saveXText(true)">保存</button>
     </div>
     <div id="status" class="status">カード名・型番で検索 → 「追加」で買取表へ。⠿で並べ替え。</div>
   </div>
@@ -619,12 +628,22 @@
   }
   function epName(i,el){ if(items[i]){ items[i].name=el.value; renderPreviewOnly(); } }
   function refreshPrices(){
-    if(!confirm('トレカキングダムの最新価格を取り込みます。数十秒かかる場合があります。よろしいですか？')) return;
+    if(!items.length){ setStatus('カードがありません。',true); return; }
+    if(!confirm('トレカキングダムの最新価格を、表示中のカードに反映します。\n※手動で入力した価格・「同額」にした価格は変更しません。\nよろしいですか？')) return;
     setStatus('最新価格を取り込み中…（時間がかかります）');
     var btn=document.getElementById('epRefresh'); if(btn){ btn.disabled=true; btn.textContent='更新中…'; }
-    jsonp(apiUrl(), {action:'refresh'}).then(function(r){
-      if(r && r.status==='refreshed'){ setStatus('最新価格を取り込みました（'+r.count+'件）。検索やテンプレ読込に反映されます。'); }
-      else setStatus('更新失敗: '+((r&&r.error)||'不明'),true);
+    jsonp(apiUrl(), {action:'refresh'}).then(function(){
+      var codes=items.map(function(x){ return x.code||''; }).filter(Boolean);
+      codes=codes.filter(function(c,i){ return codes.indexOf(c)===i; });  // 重複除去
+      if(!codes.length) return {prices:{}};
+      return jsonp(apiUrl(), {action:'prices', codes:JSON.stringify(codes)});
+    }).then(function(r){
+      var pm=(r&&r.prices)||{}; var n=0;
+      items.forEach(function(it){
+        if(it.manual || it.sameRush) return;          // 手動価格・同額は据え置き
+        var p=pm[it.code]; if(p){ if(p.rushPrice!=null) it.rushPrice=p.rushPrice; if(p.buy>0){ it.buy=p.buy; n++; } }
+      });
+      render(); setStatus('最新価格を反映しました（'+n+'件更新／手動・同額は据え置き）。');
     }).catch(function(e){ setStatus('更新失敗: '+e.message,true); })
     .then(function(){ if(btn){ btn.disabled=false; btn.textContent='価格を更新（トレカキングダム最新）'; } });
   }
@@ -659,14 +678,14 @@
         (it.img?'<img class="epimg" src="'+esc(it.img)+'" alt="" onerror="this.style.visibility=\'hidden\'">':'<span class="epimg"></span>')+
         '<input class="epname" value="'+esc(it.name||'')+'" oninput="epName('+i+',this)">'+
         '<span class="epy">¥</span><input class="epprice" type="text" inputmode="numeric" value="'+(isNum(it.buy)?yen(it.buy):'')+'" data-i="'+i+'" oninput="epPrice('+i+',this)" onkeydown="epPriceKey(event,'+i+')">'+
-        (it.rushPrice!=null?'<button class="epbtn ep-rush" title="ラッシュ価格¥'+yen(it.rushPrice)+'と同額" onclick="rushSame('+i+')">同額</button>':'')+
+        (it.rushPrice!=null?'<button class="epbtn ep-rush'+(it.sameRush?' on':'')+'" title="ラッシュ価格¥'+yen(it.rushPrice)+'と同額（もう一度押すと解除）" onclick="rushSame('+i+')">同額'+(it.sameRush?'中':'')+'</button>':'')+
         '<button class="epbtn ep-im" onclick="changeImg('+i+')">画像</button>'+
         '<button class="epbtn ep-psa'+(it.psa?' on':'')+'" onclick="togglePsa('+i+')">PSA</button>'+
         '<button class="epbtn ep-x" onclick="removeRow('+i+')">×</button>'+
       '</div>';
     }).join('') || '<div class="epHint">カードを追加すると一覧に出ます。</div>';
   }
-  function epPrice(i,el){ if(items[i]){ items[i].buy=Number(String(el.value).replace(/[^\d]/g,''))||0; renderPreviewOnly(); } }
+  function epPrice(i,el){ if(items[i]){ items[i].buy=Number(String(el.value).replace(/[^\d]/g,''))||0; items[i].manual=true; items[i].sameRush=false; renderPreviewOnly(); } }
   function epPriceKey(ev,i){
     if(ev.key==='Enter'){ ev.preventDefault();
       var inputs=document.querySelectorAll('#epList .epprice');
@@ -685,16 +704,32 @@
     listEl.addEventListener('dragend', function(){ listEl.querySelectorAll('.epRow').forEach(function(x){x.classList.remove('epOver','epDragging');}); from=null; });
   })();
   function togglePsa(i){ if(items[i]){ items[i].psa=!items[i].psa; render(); } }
-  // ラッシュ価格と同額にする(掛け率・丸めなし)。手動扱いにして自動再計算で上書きされないように
+  // ラッシュ価格と同額にする(掛け率・丸めなし)のトグル。もう一度押すと解除して自動計算に戻す
   function rushSame(i){
     var it=items[i]; if(!it) return;
     if(it.rushPrice==null){ setStatus('この行はラッシュ価格が無いため同額にできません。',true); return; }
-    it.buy=Number(it.rushPrice)||0; it.manual=true; render();
-    setStatus((it.name||'')+' をラッシュ価格と同額（¥'+yen(it.buy)+'）にしました。');
+    if(it.sameRush){
+      // 解除 → 自動計算の価格に戻す
+      it.sameRush=false; it.manual=false;
+      var b=computeBuy(it.rushPrice); if(b>0) it.buy=b;
+      render(); setStatus((it.name||'')+' の同額を解除しました（自動計算 ¥'+yen(it.buy)+'）。');
+    } else {
+      it.sameRush=true; it.manual=true; it.buy=Number(it.rushPrice)||0;
+      render(); setStatus((it.name||'')+' をラッシュ価格と同額（¥'+yen(it.buy)+'）にしました。もう一度押すと解除。');
+    }
   }
   function rushSameAll(){
-    var n=0; items.forEach(function(it){ if(it && it.rushPrice!=null){ it.buy=Number(it.rushPrice)||0; it.manual=true; n++; } });
-    render(); setStatus(n+'枚をラッシュ価格と同額にしました。'+(n<items.length?'（ラッシュ価格が無い行は対象外）':''));
+    // 全オン/全オフを切り替え(対象＝ラッシュ価格があるカード)
+    var targets=items.filter(function(it){ return it && it.rushPrice!=null; });
+    if(!targets.length){ setStatus('ラッシュ価格があるカードがありません。',true); return; }
+    var allOn=targets.every(function(it){ return it.sameRush; });
+    if(allOn){
+      targets.forEach(function(it){ it.sameRush=false; it.manual=false; var b=computeBuy(it.rushPrice); if(b>0) it.buy=b; });
+      render(); setStatus(targets.length+'枚の同額を全て解除しました（自動計算に戻しました）。');
+    } else {
+      targets.forEach(function(it){ it.sameRush=true; it.manual=true; it.buy=Number(it.rushPrice)||0; });
+      render(); setStatus(targets.length+'枚をラッシュ価格と同額にしました。もう一度押すと全解除。');
+    }
   }
   function syncName(i,el){ if(items[i]){ items[i].name=el.textContent; } }
   function editPrice(i){
@@ -786,11 +821,11 @@
     setStatus('テンプレート「'+name+'」を読込中（最新価格で再計算）…');
     jsonp(apiUrl(), {action:'tpl_load', name:name}).then(function(d){
       if(d.error){ setStatus('読込失敗: '+d.error,true); return; }
-      items=(d.items||[]); items.forEach(applyBuy); render();
-      setStatus('テンプレート「'+name+'」を読み込みました（'+items.length+'件・最新価格）。');
+      items=(d.items||[]); render();   // 保存した価格をそのまま表示(最新化は「価格を更新」ボタンのみ)
+      setStatus('テンプレート「'+name+'」を読み込みました（'+items.length+'件・保存時の価格）。');
     }).catch(function(e){ setStatus('読込失敗: '+e.message,true); });
   }
-  function tplItems(){ return items.slice(0,MAX).map(function(x){ return {code:x.code||'', name:x.name||'', psa:!!x.psa, buy:x.buy, img:x.img||'', imgAlt:x.imgAlt||'', rushPrice:(x.rushPrice==null?'':x.rushPrice), manual:!!x.manual}; }); }
+  function tplItems(){ return items.slice(0,MAX).map(function(x){ return {code:x.code||'', name:x.name||'', psa:!!x.psa, buy:x.buy, img:x.img||'', imgAlt:x.imgAlt||'', rushPrice:(x.rushPrice==null?'':x.rushPrice), manual:!!x.manual, sameRush:!!x.sameRush}; }); }
   // 保存後に一覧へ反映されたか確認(no-corsで応答が読めないため)
   function confirmTpl_(name){
     return jsonp(apiUrl(), {action:'tpl_list'}).then(function(d){ return (d.names||[]).indexOf(name)>-1; }).catch(function(){ return false; });
@@ -867,6 +902,50 @@
       document.fonts.load('400 24px "Dela Gothic One"')
     ]); await document.fonts.ready; }catch(e){}
   }
+  /* ===== X投稿文（サイト内で編集・保存：この端末に保存） ===== */
+  var XKEY='xpost_text_tck';
+  function defaultXText(){ return '本日のポケモンカード買取表です！\n#ポケカ #ポケモンカード買取 #トレリス草加店'; }
+  function loadXText(){ try{ var v=localStorage.getItem(XKEY); return v!=null?v:defaultXText(); }catch(e){ return defaultXText(); } }
+  function getXText(){ var t=document.getElementById('xtext'); return t&&t.value!=null? t.value : loadXText(); }
+  function saveXText(notify){ var t=document.getElementById('xtext'); if(!t) return; try{ localStorage.setItem(XKEY, t.value); }catch(e){} if(notify) setStatus('X投稿文を保存しました。'); }
+  (function(){ var t=document.getElementById('xtext'); if(t) t.value=loadXText(); })();
+
+  /* ===== Xにポスト（画像を自動でクリップボードにコピー＋X投稿画面を開く） ===== */
+  async function makeBoardBlob(){
+    document.body.classList.add('exporting');
+    try{
+      var imgEls=document.querySelectorAll('#rows img.thumb');
+      await Promise.all(Array.prototype.map.call(imgEls, function(el){
+        var cdn=el.getAttribute('data-cdn'); if(!cdn) return Promise.resolve();
+        return jsonp(apiUrl(), {action:'img', url:cdn}).then(function(r){ if(r && r.dataUri){ el.src=r.dataUri; } }).catch(function(){});
+      }));
+      await fontsReady(); fitGrid();
+      var board=document.getElementById('board');
+      var canvas=await html2canvas(board,{ scale:1, width:1240, height:1754, useCORS:true, backgroundColor:null, logging:false,
+        onclone:function(doc){ var cb=doc.getElementById('board'); if(cb){ cb.style.transform='none'; } } });
+      return await new Promise(function(res){ canvas.toBlob(res,'image/png'); });
+    } finally { document.body.classList.remove('exporting'); }
+  }
+  function postToX(){
+    if(!items.length){ setStatus('先にカードを追加してください。',true); return; }
+    // 先にX投稿画面を開く(クリック直後＝ポップアップブロック回避)
+    var win=window.open('https://x.com/intent/post?text='+encodeURIComponent(getXText()), '_blank');
+    setStatus('画像を準備中…（完了したら貼り付けできます）');
+    var blobP=makeBoardBlob();
+    if(navigator.clipboard && window.ClipboardItem){
+      // Promiseを渡すことでユーザー操作の権限を保ったままコピー(Chrome推奨)
+      navigator.clipboard.write([ new ClipboardItem({ 'image/png': blobP }) ]).then(function(){
+        setStatus('画像をクリップボードにコピーしました。開いたXの投稿画面で Ctrl+V（貼り付け）→ 投稿してください。');
+      }).catch(function(e){
+        blobP.then(function(b){ var a=document.createElement('a'); a.download='kaitori_tck_x.png'; a.href=URL.createObjectURL(b); a.click(); });
+        setStatus('自動コピーできなかったため画像を保存しました。Xの画面で画像を添付してください。',true);
+      });
+    } else {
+      blobP.then(function(b){ var a=document.createElement('a'); a.download='kaitori_tck_x.png'; a.href=URL.createObjectURL(b); a.click();
+        setStatus('画像を保存しました。開いたXの画面で画像を添付してください。'); });
+    }
+  }
+
   async function exportPng(){
     if(!items.length){ setStatus('先にカードを追加してください。',true); return; }
     setStatus('画像を生成中…（画像を変換中）');
