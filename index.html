@@ -388,7 +388,7 @@
   <aside id="editPanel">
     <div class="epHead">カード名・買取金額の編集 <span id="epCount"></span></div>
     <div class="epActions">
-      <button id="epRefresh" onclick="refreshPrices()">価格を更新（トレカキングダム最新）</button>
+      <button id="epRefresh" onclick="refreshPrices()">価格を更新（カードラッシュ最新）</button>
       <button id="epRushAll" onclick="rushSameAll()">全部ラッシュと同額</button>
       <button id="epCopy" onclick="copyForX()">Xポスト用にコピー</button>
     </div>
@@ -627,25 +627,38 @@
     document.getElementById('editToggle').textContent = document.body.classList.contains('edit-closed') ? '◀ 編集' : '▶ 閉じる';
   }
   function epName(i,el){ if(items[i]){ items[i].name=el.value; renderPreviewOnly(); } }
+  // 「価格を更新」= カードラッシュから全カード・買取価格をスクレイピング(分割取得でループ)→ 表示中カードにも反映
   function refreshPrices(){
-    if(!items.length){ setStatus('カードがありません。',true); return; }
-    if(!confirm('トレカキングダムの最新価格を、表示中のカードに反映します。\n※手動で入力した価格・「同額」にした価格は変更しません。\nよろしいですか？')) return;
-    setStatus('最新価格を取り込み中…（時間がかかります）');
+    if(!confirm('カードラッシュから最新の買取価格・カードリストを取り込みます。\n全件取得のため30秒〜1分ほどかかります。\n※表示中のカードのうち、手動で入力した価格・「同額」は変更しません。\nよろしいですか？')) return;
     var btn=document.getElementById('epRefresh'); if(btn){ btn.disabled=true; btn.textContent='更新中…'; }
-    jsonp(apiUrl(), {action:'refresh'}).then(function(){
-      var codes=items.map(function(x){ return x.code||''; }).filter(Boolean);
-      codes=codes.filter(function(c,i){ return codes.indexOf(c)===i; });  // 重複除去
-      if(!codes.length) return {prices:{}};
-      return jsonp(apiUrl(), {action:'prices', codes:JSON.stringify(codes)});
-    }).then(function(r){
-      var pm=(r&&r.prices)||{}; var n=0;
-      items.forEach(function(it){
-        if(it.manual || it.sameRush) return;          // 手動価格・同額は据え置き
-        var p=pm[it.code]; if(p){ if(p.rushPrice!=null) it.rushPrice=p.rushPrice; if(p.buy>0){ it.buy=p.buy; n++; } }
+    setStatus('カードラッシュ取り込み中…（開始）');
+    function step(start){
+      return jsonp(apiUrl(), start?{action:'refresh', start:start}:{action:'refresh'}).then(function(r){
+        if(r && r.error) throw new Error(r.error);
+        var lastPage=(r&&r.lastPage)||1, next=r&&r.next, count=(r&&r.count)||0;
+        if(next){
+          setStatus('カードラッシュ取り込み中… '+Math.min(next-1,lastPage)+'/'+lastPage+'ページ（'+count+'件）');
+          return step(next);
+        }
+        return {count:count, lastPage:lastPage};
       });
-      render(); setStatus('最新価格を反映しました（'+n+'件更新／手動・同額は据え置き）。');
-    }).catch(function(e){ setStatus('更新失敗: '+e.message,true); })
-    .then(function(){ if(btn){ btn.disabled=false; btn.textContent='価格を更新（トレカキングダム最新）'; } });
+    }
+    step(0).then(function(res){
+      if(!items.length){ setStatus('取り込み完了（'+res.count+'件）。検索でカードを追加できます。'); return null; }
+      setStatus('取り込み完了（'+res.count+'件）。表示中のカードに最新価格を反映中…');
+      var codes=items.map(function(x){ return x.code||''; }).filter(Boolean);
+      codes=codes.filter(function(c,i){ return codes.indexOf(c)===i; });
+      if(!codes.length){ setStatus('取り込み完了（'+res.count+'件）。'); return null; }
+      return jsonp(apiUrl(), {action:'prices', codes:JSON.stringify(codes)}).then(function(pr){
+        var pm=(pr&&pr.prices)||{}; var n=0;
+        items.forEach(function(it){
+          if(it.manual || it.sameRush) return;          // 手動価格・同額は据え置き
+          var p=pm[it.code]; if(p){ if(p.rushPrice!=null) it.rushPrice=p.rushPrice; if(p.buy>0){ it.buy=p.buy; n++; } }
+        });
+        render(); setStatus('取り込み完了（'+res.count+'件）。表示中の'+n+'件を最新価格に更新（手動・同額は据え置き）。');
+      });
+    }).catch(function(e){ setStatus('取り込み失敗: '+e.message+'（カードラッシュがGASからの取得をブロックしている可能性）',true); })
+    .then(function(){ if(btn){ btn.disabled=false; btn.textContent='価格を更新（カードラッシュ最新）'; } });
   }
   function copyForX(){
     var lines=items.slice(0,MAX).map(function(x){
@@ -760,7 +773,7 @@
     }).catch(function(e){ setStatus('画像保存に失敗: '+e.message,true); });
   }
 
-  /* ---- 手動でカードを追加(トレカキングダムに無いカード) ---- */
+  /* ---- 手動でカードを追加(カードラッシュに無いカード) ---- */
   // 型番+セットから画像URLを生成(プロモ=hegelgelda .webp 3桁 / それ以外=Limitless .png)
   function genImgUrl_(setCode, num){
     setCode=(setCode||'').trim(); num=String(num||'').replace(/[^0-9]/g,'');
