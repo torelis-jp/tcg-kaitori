@@ -1,0 +1,41 @@
+name: Scrape cardrush buylist
+
+# 既定は「手動実行のみ」。GitHubの Actions タブ → このワークフロー → Run workflow で実行します。
+# 自動にしたい場合は下の schedule のコメントを外してください(cron はUTC。例は日本時間の朝6時と夜18時)。
+on:
+  workflow_dispatch:
+  # schedule:
+  #   - cron: '0 21 * * *'   # 毎日 06:00 JST
+  #   - cron: '0 9 * * *'    # 毎日 18:00 JST
+
+permissions:
+  contents: write
+
+concurrency:
+  group: scrape-cardrush
+  cancel-in-progress: false
+
+jobs:
+  scrape:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Scrape cardrush -> tcg-kaitori/data.json
+        run: node scripts/scrape-cardrush.mjs
+
+      - name: Commit if changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add tcg-kaitori/data.json
+          if git diff --staged --quiet; then
+            echo "No changes."
+          else
+            git commit -m "update buylist data.json ($(date -u +%Y-%m-%dT%H:%MZ))"
+            git push
+          fi
