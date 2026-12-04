@@ -411,6 +411,8 @@
   .g5 .cardnote,.g6 .cardnote{ font-size:17px !important } .g7 .cardnote,.g8 .cardnote,.g9 .cardnote{ font-size:13px !important }
   /* 文字を付けたカードは、画面用の参考価格(出力時は非表示)を隠して重なりを防ぐ */
   .cardnote ~ .refc{ display:none !important; }
+  /* 型番ラベルは画面編集用。画像出力時は非表示 */
+  body.exporting .codelbl{ display:none !important; }
 </style>
 </head>
 <body>
@@ -606,14 +608,18 @@
         while(g++<24){ if(amt.scrollWidth<=(imgW-14) || fs<=8) break; fs=Math.max(8, fs-2); pr.style.setProperty('font-size', fs+'px','important'); }
       }
       if(fs<minFs) minFs=fs;
-      // 追加文字(cardnote): 値段バナーの真上にぴったり配置（以前より大きめ）
+      // 追加文字(cardnote): 値段バナーの真上。カード幅に必ず収まるようフォント自動縮小(はみ出し・見切れ防止)
       var cn=cells[i].querySelector('.cardnote');
       if(cn){
         cn.style.setProperty('top','auto','important');
         cn.style.setProperty('bottom', Math.round(imgH*0.07 + bh + imgH*0.008)+'px','important');
-        var cfs=Math.max(12, Math.round(bh*0.36));
+        var noteMaxW=Math.max(40, Math.round(imgW*0.90));
+        cn.style.setProperty('max-width', noteMaxW+'px','important');
+        // html2canvasの文字幅ズレ対策で15%の余裕を持って収める(左端カードの見切れ防止)
+        var fitW=Math.round(noteMaxW*0.85);
+        var cfs=Math.max(10, Math.round(bh*0.42));        // 大きめから開始
         cn.style.setProperty('font-size', cfs+'px','important');
-        cn.style.setProperty('max-width', (imgW-6)+'px','important');
+        var gc=0; while(cn.scrollWidth>fitW && cfs>9 && gc++<60){ cfs-=1; cn.style.setProperty('font-size', cfs+'px','important'); }
       }
     }
     for(var i=0;i<cells.length;i++){ var pr=cells[i].querySelector('.pr'); if(pr) pr.style.setProperty('font-size', minFs+'px','important'); }
