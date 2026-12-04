@@ -401,6 +401,14 @@
   .shBar .btn{ padding:7px 10px; font-size:12px; }
   .shSelL{ display:inline-flex; align-items:center; gap:4px; color:#cfd6e4; font-size:12px; white-space:nowrap; cursor:pointer; }
   .ep-move{ background:#0b0b0b; color:#F7F4EC; border:1px solid #3a3a3a; border-radius:6px; padding:5px 6px; font-size:11px; max-width:92px; }
+  .ep-note{ background:#fff; color:#000; border:1px solid #3a3a3a; border-radius:6px; padding:5px 6px; font-size:12px; width:90px; }
+  /* カード上の追加文字（白背景・黒文字） */
+  .cardnote{ position:absolute !important; top:4px !important; left:50% !important; transform:translateX(-50%) !important; z-index:6 !important;
+    background:#fff !important; color:#000 !important; font-family:"Noto Sans JP",sans-serif !important; font-weight:800 !important;
+    padding:2px 8px !important; border-radius:6px !important; max-width:94% !important; text-align:center !important; line-height:1.15 !important;
+    white-space:nowrap !important; overflow:hidden !important; text-overflow:ellipsis !important; box-shadow:0 1px 3px rgba(0,0,0,.35) !important; }
+  .g1 .cardnote,.g2 .cardnote{ font-size:22px !important } .g3 .cardnote,.g4 .cardnote{ font-size:16px !important }
+  .g5 .cardnote,.g6 .cardnote{ font-size:13px !important } .g7 .cardnote,.g8 .cardnote,.g9 .cardnote{ font-size:10px !important }
 </style>
 </head>
 <body>
@@ -713,10 +721,11 @@
       var rushc=(it.rushPrice!=null)? '<div class="refc">¥'+yen(it.rushPrice)+'</div>' : '';
       var cl=((it.code&&String(it.code).trim())||(it.rarity&&String(it.rarity).trim()))
         ? '<div class="codelbl">'+esc([(it.code||'').trim(),(it.rarity||'').trim()].filter(Boolean).join(' '))+'</div>' : '';
+      var nt=(it.note&&String(it.note).trim())? '<div class="cardnote">'+esc(String(it.note).trim())+'</div>' : '';
       cell.innerHTML=
         '<div class="drag" title="ドラッグで移動">⠿</div>'+
         (it.psa?'<img class="psaBadge" src="'+PSA_BADGE+'" alt="PSA10">':'')+
-        '<div class="imgbox">'+cl+thumb+rushc+
+        '<div class="imgbox">'+cl+nt+thumb+rushc+
           '<div class="pr"><span class="pb-amt"><span class="y">¥</span>'+yen(it.buy)+'</span></div>'+
         '</div>';
       wrap.appendChild(cell);
@@ -858,6 +867,7 @@
         '<input class="epname" value="'+esc(it.name||'')+'" oninput="epName('+i+',this)">'+
         '<span class="epy">¥</span><input class="epprice" type="text" inputmode="numeric" value="'+(isNum(it.buy)?yen(it.buy):'')+'" data-i="'+i+'" oninput="epPrice('+i+',this)" onkeydown="epPriceKey(event,'+i+')">'+
         (it.rushPrice!=null?'<button class="epbtn ep-rush'+(it.sameRush?' on':'')+'" title="ラッシュ価格¥'+yen(it.rushPrice)+'と同額（もう一度押すと解除）" onclick="rushSame('+i+')">同額'+(it.sameRush?'中':'')+'</button>':'')+
+        '<input class="epbtn ep-note" value="'+esc(it.note||'')+'" placeholder="文字" title="カードに表示する文字（白背景・黒文字）" oninput="epNote('+i+',this)">'+
         (others.length?('<select class="epbtn ep-move" title="別の表へ移動" onchange="moveCardTo('+i+',this.value); this.selectedIndex=0;"><option value="">別表へ</option>'+moveOpts+'</select>'):'')+
         '<button class="epbtn ep-im" onclick="changeImg('+i+')">画像</button>'+
         '<button class="epbtn ep-psa'+(it.psa?' on':'')+'" onclick="togglePsa('+i+')">PSA</button>'+
@@ -865,6 +875,7 @@
       '</div>';
     }).join('') || '<div class="epHint">カードを追加すると一覧に出ます。</div>';
   }
+  function epNote(i,el){ if(items[i]){ items[i].note=el.value; renderPreviewOnly(); } }
   function epPrice(i,el){ if(items[i]){ items[i].buy=Number(String(el.value).replace(/[^\d]/g,''))||0; items[i].manual=true; items[i].sameRush=false; renderPreviewOnly(); } }
   function epPriceKey(ev,i){
     if(ev.key==='Enter'){ ev.preventDefault();
@@ -1007,7 +1018,7 @@
       setStatus('「'+name+'」を画面に追加しました（'+s.items.length+'件・最新ラッシュ価格）。');
     }).catch(function(e){ setStatus('読込失敗: '+e.message,true); });
   }
-  function tplItemsOf(arr){ return arr.slice(0,MAX).map(function(x){ return {code:x.code||'', name:x.name||'', rarity:x.rarity||'', psa:!!x.psa, buy:x.buy, img:x.img||'', imgAlt:x.imgAlt||'', rushPrice:(x.rushPrice==null?'':x.rushPrice), manual:!!x.manual, sameRush:!!x.sameRush}; }); }
+  function tplItemsOf(arr){ return arr.slice(0,MAX).map(function(x){ return {code:x.code||'', name:x.name||'', rarity:x.rarity||'', psa:!!x.psa, buy:x.buy, img:x.img||'', imgAlt:x.imgAlt||'', rushPrice:(x.rushPrice==null?'':x.rushPrice), manual:!!x.manual, sameRush:!!x.sameRush, note:x.note||''}; }); }
   // 保存後に一覧へ反映されたか確認(no-corsで応答が読めないため)
   function confirmTpl_(name){
     return jsonp(apiUrl(), {action:'tpl_list'}).then(function(d){ return (d.names||[]).indexOf(name)>-1; }).catch(function(){ return false; });
