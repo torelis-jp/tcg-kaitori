@@ -478,7 +478,8 @@
     <button class="btn btn-main" onclick="addBlankSheet()">＋ 買取表を追加</button>
     <span id="wsCount" class="wsCount"></span>
     <span style="flex:1"></span>
-    <button class="btn btn-sub" onclick="mergeSelectedToTemplate()">選択した表を1つにまとめて保存</button>
+    <button class="btn btn-sub" onclick="saveSelectedAsSet()">選択した表をセット保存（複数ページ）</button>
+    <button class="btn btn-sub" onclick="mergeSelectedToTemplate()">選択した表を1枚に結合保存</button>
     <button class="btn btn-main" onclick="exportAllSheets()">画面を全部まとめて画像保存</button>
   </div>
   <div id="workspace"></div>
@@ -629,9 +630,12 @@
 
   function fitBoard(s){
     if(!s || !s._board) return;
-    // 横並び: 1枚の幅を抑えて複数を左右に並べられるようにする
-    var maxW=Math.min(560,(window.innerWidth||1240)-48);
-    var sc=maxW/1240; if(sc>0.52) sc=0.52; if(sc<0.26) sc=0.26;
+    // 編集中(アクティブ)は大きく=元の画像サイズ寄り、それ以外は小さく並べる
+    var isAct = (s===act());
+    var maxW, cap, flo;
+    if(isAct){ maxW=Math.min(980,(window.innerWidth||1240)-48); cap=0.80; flo=0.42; }
+    else      { maxW=Math.min(460,(window.innerWidth||1240)-48); cap=0.42; flo=0.24; }
+    var sc=maxW/1240; if(sc>cap) sc=cap; if(sc<flo) sc=flo;
     s._board.style.transform='scale('+sc+')';
     if(s._holder){ s._holder.style.width=(1240*sc)+'px'; s._holder.style.height=(1754*sc)+'px'; }
     // 表全体の幅をボード幅に固定（ツールバーがはみ出して広がらないように）
@@ -778,7 +782,7 @@
     wrap.querySelector('.shName').oninput=function(e){ s.name=e.target.value; };
   }
   function markActive(){ sheets.forEach(function(x){ if(x._wrap) x._wrap.classList.toggle('is-active', x===act()); }); }
-  function setActive(i){ actIdx=i; var s=act(); items = s? s.items : []; markActive(); renderEdit(); }
+  function setActive(i){ actIdx=i; var s=act(); items = s? s.items : []; markActive(); fitAll(); renderEdit(); if(s && s._wrap) s._wrap.scrollIntoView({behavior:'smooth', block:'nearest', inline:'center'}); }
   function addBlankSheet(){
     var s=newSheet('買取表 '+(sheets.length+1), [], BG_DEFAULT);
     sheets.push(s); buildSheetDom(s); renderSheet(s); fitBoard(s);
@@ -1025,6 +1029,10 @@
     setStatus('テンプレート「'+name+'」を読込中（最新価格で再計算）…');
     jsonp(apiUrl(), {action:'tpl_load', name:name}).then(function(d){
       if(d.error){ setStatus('読込失敗: '+d.error,true); return; }
+      if(d.multi){   // 複数ページテンプレ → 全ページを画面に追加
+        var boards=d.boards||[]; boards.forEach(function(b){ addSheetFromTpl(b.name||name, b.items||[]); });
+        setStatus('「'+name+'」の'+boards.length+'ページを画面に追加しました（最新ラッシュ価格）。'); return;
+      }
       var s=addSheetFromTpl(name, d.items||[]);   // 自動カードは最新ラッシュ価格で再計算済み
       setStatus('「'+name+'」を画面に追加しました（'+s.items.length+'件・最新ラッシュ価格）。');
     }).catch(function(e){ setStatus('読込失敗: '+e.message,true); });
@@ -1088,6 +1096,23 @@
       .catch(function(e){ setStatus('保存失敗: '+e.message,true); });
   }
 
+  // 「まとめ対象」にチェックした複数の表を、1つのテンプレ(複数ページ)として保存
+  function saveSelectedAsSet(){
+    var sel=selectedSheets();
+    if(sel.length<2){ setStatus('「まとめ対象」を2つ以上の表にチェックしてください。',true); return; }
+    if(!sel.some(function(s){ return s.items.length; })){ setStatus('選んだ表にカードがありません。',true); return; }
+    var defName=sel.map(function(s){return s.name;}).join('＋');
+    var name=prompt('複数ページ・テンプレートの名前を入力', defName); if(!name) return; name=name.trim(); if(!name) return;
+    var payload={ __multi:1, boards: sel.map(function(s){ return { name:(s.name||'無題'), items: tplItemsOf(s.items) }; }) };
+    setStatus('セット保存中…（'+sel.length+'ページ）');
+    postAction({action:'tpl_save', name:name, items:payload}).then(function(){
+      return confirmTpl_(name);
+    }).then(function(ok){
+      if(ok){ setStatus('「'+name+'」を'+sel.length+'ページのセットで保存しました。読込で全ページが並びます。'); tplRefresh(); var sel2=document.getElementById('tplSel'); if(sel2) sel2.value=name; }
+      else { setStatus('保存は送信しましたが一覧反映を確認できませんでした。再読込で確認してください。',true); tplRefresh(); }
+    }).catch(function(e){ setStatus('セット保存失敗: '+e.message,true); });
+  }
+
   // アクティブ表のカード[i]を別の表へ移動
   function moveCardTo(i, targetId){
     var s=act(); if(!s) return;
@@ -1140,9 +1165,10 @@
     setStatus('テンプレート「'+name+'」を読み込み中…');
     jsonp(apiUrl(), {action:'tpl_load', name:name}).then(function(d){
       if(d.error){ setStatus('読込失敗: '+d.error,true); return; }
+      var sel=document.getElementById('tplSel'); if(sel) sel.value=name; closeDrawer();
+      if(d.multi){ var boards=d.boards||[]; boards.forEach(function(b){ addSheetFromTpl(b.name||name, b.items||[]); }); setStatus('「'+name+'」の'+boards.length+'ページを画面に追加しました。'); return; }
       var s=addSheetFromTpl(name, d.items||[]);
-      var sel=document.getElementById('tplSel'); if(sel) sel.value=name;
-      closeDrawer(); setStatus('「'+name+'」を画面に追加しました（'+s.items.length+'件・最新ラッシュ価格）。');
+      setStatus('「'+name+'」を画面に追加しました（'+s.items.length+'件・最新ラッシュ価格）。');
     }).catch(function(e){ setStatus('読込失敗: '+e.message,true); });
   }
   function dwRename(name){
@@ -1171,7 +1197,8 @@
       try{
         var d=await jsonp(apiUrl(), {action:'tpl_load', name:nm});
         if(d.error) throw new Error(nm+': '+d.error);
-        addSheetFromTpl(nm, d.items||[]); added++;
+        if(d.multi){ (d.boards||[]).forEach(function(b){ addSheetFromTpl(b.name||nm, b.items||[]); added++; }); }
+        else { addSheetFromTpl(nm, d.items||[]); added++; }
       }catch(e){ setStatus('「'+nm+'」の追加でエラー: '+e.message,true); }
     }
     setStatus(added+'件のテンプレートを画面に追加しました。縦に並べて編集・保存できます。');
