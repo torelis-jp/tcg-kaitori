@@ -34,6 +34,7 @@
   .rcard{background:#111; border:1px solid #333; border-radius:10px; padding:10px; display:flex; flex-direction:column; gap:6px}
   .rcard img{width:100%; height:120px; object-fit:contain; background:#0b0b0b; border-radius:6px}
   .rname{font-size:12px; line-height:1.3; height:3.1em; overflow:hidden; color:var(--ink)}
+  .rcode{font-size:11px; font-weight:700; color:#cfd6e4; letter-spacing:.2px}
   .rbuy{font-size:15px; color:var(--gold); font-weight:900}
   .rref{font-size:11px; color:#8fbf9f}
   .rcard .btn{padding:8px 0; font-size:12px; margin-top:2px}
@@ -376,6 +377,15 @@
   .handle{ display:none !important; }
   .note{ white-space:normal !important; font-size:22px !important; line-height:1.25 !important; max-width:1120px !important; text-align:center !important; }
   .ft{ padding-top:2px !important; margin-top:6px !important; }
+
+  /* ==== v11: 型番＋レア表示（SAR/RR区別用・カード左上）==== */
+  .codelbl{ position:absolute !important; top:4px !important; left:4px !important; z-index:5 !important;
+    font-family:"Noto Sans JP",sans-serif !important; font-weight:800 !important; color:#fff !important;
+    background:rgba(0,0,0,.6) !important; padding:1px 6px !important; border-radius:5px !important;
+    letter-spacing:.2px !important; line-height:1.15 !important; white-space:nowrap !important;
+    text-shadow:0 1px 2px rgba(0,0,0,.5) !important; }
+  .g1 .codelbl,.g2 .codelbl{ font-size:17px !important } .g3 .codelbl,.g4 .codelbl{ font-size:14px !important }
+  .g5 .codelbl,.g6 .codelbl{ font-size:12px !important } .g7 .codelbl,.g8 .codelbl,.g9 .codelbl{ font-size:10px !important }
 </style>
 </head>
 <body>
@@ -623,6 +633,7 @@
       return '<div class="rcard">'+
         (it.img?'<img src="'+esc(it.img)+'" alt="" loading="lazy" onerror="this.style.visibility=\'hidden\'">':'<div style="height:120px;background:#0b0b0b;border-radius:6px"></div>')+
         '<div class="rname">'+esc(it.name)+'</div>'+
+        '<div class="rcode">'+esc([(it.code||'').trim(),(it.rarity||'').trim()].filter(Boolean).join(' '))+'</div>'+
         '<div class="rbuy">買取 ¥'+yen(it.buy)+'</div>'+
         '<div class="rref">'+refText(it)+'</div>'+
         '<button class="btn btn-main" onclick="pick('+i+')">追加</button>'+
@@ -634,7 +645,7 @@
     var it=lastResults[i]; if(!it) return;
     if(items.length>=MAX){ setStatus('最大'+MAX+'件までです。',true); return; }
     var n=items.filter(function(x){ return String(x.id)===String(it.id) && x.name===it.name; }).length;  // 既に何枚あるか
-    items.push({id:it.id, code:it.code, name:it.name, img:it.img, imgAlt:it.imgAlt, rushPrice:it.rushPrice, aPrice:it.aPrice, buy:it.buy});
+    items.push({id:it.id, code:it.code, name:it.name, rarity:it.rarity||'', img:it.img, imgAlt:it.imgAlt, rushPrice:it.rushPrice, aPrice:it.aPrice, buy:it.buy});
     render(); setStatus(it.name+' を追加しました。'+(n>0?'（'+(n+1)+'枚目）':''));
   }
 
@@ -653,10 +664,12 @@
       cell.className='cell';
       cell.setAttribute('data-idx', i);
       var rushc=(it.rushPrice!=null)? '<div class="refc">¥'+yen(it.rushPrice)+'</div>' : '';
+      var cl=((it.code&&String(it.code).trim())||(it.rarity&&String(it.rarity).trim()))
+        ? '<div class="codelbl">'+esc([(it.code||'').trim(),(it.rarity||'').trim()].filter(Boolean).join(' '))+'</div>' : '';
       cell.innerHTML=
         '<div class="drag" title="ドラッグで移動">⠿</div>'+
         (it.psa?'<img class="psaBadge" src="'+PSA_BADGE+'" alt="PSA10">':'')+
-        '<div class="imgbox">'+thumb+rushc+
+        '<div class="imgbox">'+cl+thumb+rushc+
           '<div class="pr"><span class="pb-amt"><span class="y">¥</span>'+yen(it.buy)+'</span></div>'+
         '</div>';
       wrap.appendChild(cell);
@@ -689,14 +702,15 @@
     step(0).then(function(res){
       if(!items.length){ setStatus('取り込み完了（'+res.count+'件）。検索でカードを追加できます。'); return null; }
       setStatus('取り込み完了（'+res.count+'件）。表示中のカードに最新価格を反映中…');
-      var codes=items.map(function(x){ return x.code||''; }).filter(Boolean);
+      function keyOf(x){ return (x.code||'')+'|'+(x.rarity||''); }   // 型番＋レアで区別(SAR/RR混在を防ぐ)
+      var codes=items.map(keyOf).filter(function(k){ return k!=='|'; });
       codes=codes.filter(function(c,i){ return codes.indexOf(c)===i; });
       if(!codes.length){ setStatus('取り込み完了（'+res.count+'件）。'); return null; }
       return jsonp(apiUrl(), {action:'prices', codes:JSON.stringify(codes)}).then(function(pr){
         var pm=(pr&&pr.prices)||{}; var n=0;
         items.forEach(function(it){
           if(it.manual || it.sameRush) return;          // 手動価格・同額は据え置き
-          var p=pm[it.code]; if(p){ if(p.rushPrice!=null) it.rushPrice=p.rushPrice; if(p.buy>0){ it.buy=p.buy; n++; } }
+          var p=pm[keyOf(it)]; if(p){ if(p.rushPrice!=null) it.rushPrice=p.rushPrice; if(p.buy>0){ it.buy=p.buy; n++; } }
         });
         render(); setStatus('取り込み完了（'+res.count+'件）。表示中の'+n+'件を最新価格に更新（手動・同額は据え置き）。');
       });
@@ -857,7 +871,7 @@
     jsonp(apiUrl(),{action:'custom_add', name:name, code:code, buy:buy, img:img, rarity:''}).then(function(r){
       if(r && r.status==='saved'){
         var it=r.item;
-        items.push({id:it.id, code:it.code, name:it.name, img:it.img, imgAlt:it.imgAlt, rushPrice:it.rushPrice, aPrice:it.aPrice, buy:it.buy, manual:true});
+        items.push({id:it.id, code:it.code, name:it.name, rarity:it.rarity||'', img:it.img, imgAlt:it.imgAlt, rushPrice:it.rushPrice, aPrice:it.aPrice, buy:it.buy, manual:true});
         render(); setStatus(name+' を追加・保存しました（検索にも出ます）。');
       } else setStatus('保存失敗: '+((r&&r.error)||'不明'),true);
     }).catch(function(e){ setStatus('保存失敗: '+e.message,true); });
@@ -881,7 +895,7 @@
       setStatus('テンプレート「'+name+'」を読み込みました（'+items.length+'件・最新ラッシュ価格で更新）。');
     }).catch(function(e){ setStatus('読込失敗: '+e.message,true); });
   }
-  function tplItems(){ return items.slice(0,MAX).map(function(x){ return {code:x.code||'', name:x.name||'', psa:!!x.psa, buy:x.buy, img:x.img||'', imgAlt:x.imgAlt||'', rushPrice:(x.rushPrice==null?'':x.rushPrice), manual:!!x.manual, sameRush:!!x.sameRush}; }); }
+  function tplItems(){ return items.slice(0,MAX).map(function(x){ return {code:x.code||'', name:x.name||'', rarity:x.rarity||'', psa:!!x.psa, buy:x.buy, img:x.img||'', imgAlt:x.imgAlt||'', rushPrice:(x.rushPrice==null?'':x.rushPrice), manual:!!x.manual, sameRush:!!x.sameRush}; }); }
   // 保存後に一覧へ反映されたか確認(no-corsで応答が読めないため)
   function confirmTpl_(name){
     return jsonp(apiUrl(), {action:'tpl_list'}).then(function(d){ return (d.names||[]).indexOf(name)>-1; }).catch(function(){ return false; });
