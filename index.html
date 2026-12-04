@@ -390,8 +390,8 @@
   /* ==== v12: 複数の買取表を縦に並べて同時編集 ==== */
   #wsBar{ width:100%; max-width:1000px; margin:0 auto 10px; display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
   .wsCount{ color:#9aa4b2; font-size:13px; }
-  #workspace{ width:100%; display:flex; flex-direction:column; align-items:center; gap:22px; margin-bottom:28px; }
-  .sheetWrap{ width:100%; max-width:1000px; background:#0d0d0d; border:1px solid #2a2a2a; border-radius:14px; padding:12px; box-sizing:border-box; }
+  #workspace{ width:100%; display:flex; flex-direction:row; align-items:flex-start; justify-content:flex-start; gap:18px; margin-bottom:28px; overflow-x:auto; padding:4px 4px 16px; box-sizing:border-box; }
+  .sheetWrap{ flex:0 0 auto; width:auto; background:#0d0d0d; border:1px solid #2a2a2a; border-radius:14px; padding:12px; box-sizing:border-box; }
   .sheetWrap.is-active{ border-color:var(--gold); box-shadow:0 0 0 2px rgba(212,175,55,.30); }
   .shBar{ display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
   .shActive{ color:#555; font-size:12px; font-weight:800; white-space:nowrap; }
@@ -399,6 +399,8 @@
   .shName{ flex:0 1 220px; min-width:120px; background:#0b0b0b; color:var(--ink); border:1px solid #333; border-radius:8px; padding:7px 10px; font-size:14px; font-weight:700; }
   .shMeta{ color:#9aa4b2; font-size:12px; white-space:nowrap; }
   .shBar .btn{ padding:7px 10px; font-size:12px; }
+  .shSelL{ display:inline-flex; align-items:center; gap:4px; color:#cfd6e4; font-size:12px; white-space:nowrap; cursor:pointer; }
+  .ep-move{ background:#0b0b0b; color:#F7F4EC; border:1px solid #3a3a3a; border-radius:6px; padding:5px 6px; font-size:11px; max-width:92px; }
 </style>
 </head>
 <body>
@@ -466,6 +468,7 @@
     <button class="btn btn-main" onclick="addBlankSheet()">＋ 買取表を追加</button>
     <span id="wsCount" class="wsCount"></span>
     <span style="flex:1"></span>
+    <button class="btn btn-sub" onclick="mergeSelectedToTemplate()">選択した表を1つにまとめて保存</button>
     <button class="btn btn-main" onclick="exportAllSheets()">画面を全部まとめて画像保存</button>
   </div>
   <div id="workspace"></div>
@@ -607,10 +610,13 @@
 
   function fitBoard(s){
     if(!s || !s._board) return;
-    var maxW=Math.min(960,(window.innerWidth||1240)-60);
-    var sc=maxW/1240; if(sc>0.80) sc=0.80;
+    // 横並び: 1枚の幅を抑えて複数を左右に並べられるようにする
+    var maxW=Math.min(560,(window.innerWidth||1240)-48);
+    var sc=maxW/1240; if(sc>0.52) sc=0.52; if(sc<0.26) sc=0.26;
     s._board.style.transform='scale('+sc+')';
     if(s._holder){ s._holder.style.width=(1240*sc)+'px'; s._holder.style.height=(1754*sc)+'px'; }
+    // 表全体の幅をボード幅に固定（ツールバーがはみ出して広がらないように）
+    if(s._wrap){ s._wrap.style.width=Math.round(1240*sc+24)+'px'; }
   }
   function fitAll(){ sheets.forEach(function(s){ fitBoard(s); fitGrid(s._board); }); }
   window.addEventListener('resize', function(){ clearTimeout(_fitT); _fitT=setTimeout(fitAll,120); });
@@ -725,6 +731,7 @@
     wrap.className='sheetWrap'; wrap.setAttribute('data-id', s.id);
     wrap.innerHTML=
       '<div class="shBar">'+
+        '<label class="shSelL" title="まとめ保存の対象にする"><input type="checkbox" class="shSel"> まとめ対象</label>'+
         '<span class="shActive">● 編集中</span>'+
         '<input class="shName" value="'+esc(s.name)+'">'+
         '<span class="shMeta"></span>'+
@@ -842,6 +849,8 @@
     var el=document.getElementById('epList'); if(!el) return;
     var list=items.slice(0,MAX);
     document.getElementById('epCount').textContent='('+list.length+'枚)';
+    var others=sheets.filter(function(x){ return x!==act(); });
+    var moveOpts=others.map(function(x){ return '<option value="'+x.id+'">→ '+esc(x.name)+'</option>'; }).join('');
     el.innerHTML = list.map(function(it,i){
       return '<div class="epRow" draggable="true" data-i="'+i+'">'+
         '<span class="epdrag" title="ドラッグで移動">⠿</span>'+
@@ -849,6 +858,7 @@
         '<input class="epname" value="'+esc(it.name||'')+'" oninput="epName('+i+',this)">'+
         '<span class="epy">¥</span><input class="epprice" type="text" inputmode="numeric" value="'+(isNum(it.buy)?yen(it.buy):'')+'" data-i="'+i+'" oninput="epPrice('+i+',this)" onkeydown="epPriceKey(event,'+i+')">'+
         (it.rushPrice!=null?'<button class="epbtn ep-rush'+(it.sameRush?' on':'')+'" title="ラッシュ価格¥'+yen(it.rushPrice)+'と同額（もう一度押すと解除）" onclick="rushSame('+i+')">同額'+(it.sameRush?'中':'')+'</button>':'')+
+        (others.length?('<select class="epbtn ep-move" title="別の表へ移動" onchange="moveCardTo('+i+',this.value); this.selectedIndex=0;"><option value="">別表へ</option>'+moveOpts+'</select>'):'')+
         '<button class="epbtn ep-im" onclick="changeImg('+i+')">画像</button>'+
         '<button class="epbtn ep-psa'+(it.psa?' on':'')+'" onclick="togglePsa('+i+')">PSA</button>'+
         '<button class="epbtn ep-x" onclick="removeRow('+i+')">×</button>'+
@@ -1032,6 +1042,40 @@
   // 上部パネルのボタンはアクティブボードに対して動く
   function tplSave(){ var s=act(); if(!s){ setStatus('先に買取表を追加してください。',true); return; } sheetSaveAs(s.id); }
   function tplUpdate(){ var s=act(); if(!s){ setStatus('先に買取表を選んでください。',true); return; } sheetUpdate(s.id); }
+
+  // 「まとめ対象」にチェックした表を1枚に結合 → 画面に新しい表として追加し、テンプレ保存
+  function selectedSheets(){
+    var out=[];
+    sheets.forEach(function(s){ var cb=s._wrap&&s._wrap.querySelector('.shSel'); if(cb&&cb.checked) out.push(s); });
+    return out;
+  }
+  function mergeSelectedToTemplate(){
+    var sel=selectedSheets();
+    if(sel.length<2){ setStatus('「まとめ対象」を2つ以上の表にチェックしてください。',true); return; }
+    var merged=[];
+    sel.forEach(function(s){ s.items.forEach(function(it){ merged.push(JSON.parse(JSON.stringify(it))); }); });
+    if(!merged.length){ setStatus('選んだ表にカードがありません。',true); return; }
+    if(merged.length>MAX){
+      if(!confirm('合計'+merged.length+'枚になり、上限の'+MAX+'枚を超えます。先頭から'+MAX+'枚だけでまとめますか？')) return;
+      merged=merged.slice(0,MAX);
+    }
+    var defName=sel.map(function(s){return s.name;}).join('＋');
+    var name=prompt('まとめたテンプレートの名前を入力', defName); if(!name) return; name=name.trim(); if(!name) return;
+    var s=addSheetFromTpl(name, merged);     // 画面にも結合結果を表示
+    saveSheet(s, name).then(function(){ setStatus('「'+name+'」に'+sel.length+'枚の表を結合して保存しました（'+merged.length+'件）。'); })
+      .catch(function(e){ setStatus('保存失敗: '+e.message,true); });
+  }
+
+  // アクティブ表のカード[i]を別の表へ移動
+  function moveCardTo(i, targetId){
+    var s=act(); if(!s) return;
+    var t=sheetById(targetId); if(!t || t===s) return;
+    if(t.items.length>=MAX){ setStatus('移動先は最大'+MAX+'件までです。',true); renderEdit(); return; }
+    var card=s.items.splice(i,1)[0]; if(!card){ return; }
+    t.items.push(card);
+    renderSheet(s); renderSheet(t); renderEdit();
+    setStatus('「'+t.name+'」へ '+(card.name||'カード')+' を移動しました。');
+  }
   function tplDel(){
     var name=document.getElementById('tplSel').value;
     if(!name){ setStatus('削除するテンプレートを選択してください。',true); return; }
