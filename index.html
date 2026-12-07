@@ -404,11 +404,12 @@
   .ep-move{ background:#0b0b0b; color:#F7F4EC; border:1px solid #3a3a3a; border-radius:6px; padding:5px 6px; font-size:11px; max-width:92px; }
   .ep-note{ background:#fff; color:#000; border:1px solid #3a3a3a; border-radius:6px; padding:5px 6px; font-size:12px; width:90px; }
   /* カード上の追加文字（白背景・黒文字）。位置(bottom)とフォントはfitGridが値段バナーの真上に合わせて調整 */
-  /* 追加文字: 背景なし・1行・カード中央・白文字＋黒縁取り(縁取りと位置/サイズはfitGridが設定) */
-  .cardnote{ position:absolute !important; top:50% !important; left:50% !important; transform:translate(-50%,-50%) !important; z-index:6 !important;
-    background:transparent !important; color:#fff !important; font-family:"Noto Sans JP",sans-serif !important; font-weight:900 !important;
-    padding:0 !important; border-radius:0 !important; max-width:96% !important; text-align:center !important; line-height:1.1 !important;
-    white-space:nowrap !important; box-shadow:none !important; }
+  /* 追加文字: 背景なし・1行・カード中央・白文字＋黒縁取り。
+     中央寄せはtransformに頼らず left:0/right:0+text-align で確実に。サイズ/縁取り/縦位置はfitGridが設定 */
+  .cardnote{ position:absolute !important; left:0 !important; right:0 !important; top:50% !important; transform:none !important;
+    z-index:6 !important; text-align:center !important; line-height:1 !important; pointer-events:none !important; }
+  .cardnote span{ display:inline-block !important; background:transparent !important; color:#fff !important;
+    font-family:"Noto Sans JP",sans-serif !important; font-weight:900 !important; white-space:nowrap !important; line-height:1.1 !important; }
   /* 文字を付けたカードは、画面用の参考価格(出力時は非表示)を隠して重なりを防ぐ */
   .cardnote ~ .refc{ display:none !important; }
   /* 型番ラベルは画面編集用。画像出力時は非表示 */
@@ -609,19 +610,21 @@
       }
       if(fs<minFs) minFs=fs;
       // 追加文字(cardnote): 背景なし・1行・カード中央・白文字＋黒縁取り
+      // 実際のフォントで文字幅を計測し、カード幅に収まるまで縮小(環境のフォント差を確実に吸収)
       var cn=cells[i].querySelector('.cardnote');
-      if(cn){
-        var txt=cn.textContent||''; var len=Array.from(txt).length||1;
-        var maxLineW=Math.max(24, Math.round(imgW*0.96));
-        var byLen=Math.floor(maxLineW/(len*1.30));               // html2canvasの幅増を見込んで必ず1行に収める
-        var cfs=Math.min(Math.round(bh*0.50), byLen);
+      var sp=cn && cn.querySelector('span');
+      if(cn && sp){
+        var txt=sp.textContent||''; var len=Array.from(txt).length||1;
+        var limit=Math.round(imgW*0.90);                         // この幅に収める(10%余白でhtml2canvasの幅増も吸収)
+        var cfs=Math.min(Math.round(bh*0.52), Math.floor(imgW*0.90/len)); // 推定の上限から開始
         if(cfs<10) cfs=10;
-        cn.style.setProperty('font-size', cfs+'px','important');
-        cn.style.setProperty('max-width', maxLineW+'px','important');
+        sp.style.setProperty('font-size', cfs+'px','important');
+        var g=0; while(sp.scrollWidth>limit && cfs>9 && g++<90){ cfs-=1; sp.style.setProperty('font-size', cfs+'px','important'); }
+        cn.style.setProperty('margin-top', (-Math.round(cfs*0.62))+'px','important');   // 1行を上下中央に(transform不使用)
         // 黒縁取り(全方向)で白文字を縁取り。太さはフォントに比例
         var ow=Math.max(2, Math.min(4, Math.round(cfs*0.09)));
         var sh=[]; for(var dx=-ow;dx<=ow;dx++){ for(var dy=-ow;dy<=ow;dy++){ if(dx||dy) sh.push(dx+'px '+dy+'px 0 #000'); } }
-        cn.style.setProperty('text-shadow', sh.join(','),'important');
+        sp.style.setProperty('text-shadow', sh.join(','),'important');
       }
     }
     for(var i=0;i<cells.length;i++){ var pr=cells[i].querySelector('.pr'); if(pr) pr.style.setProperty('font-size', minFs+'px','important'); }
@@ -632,6 +635,7 @@
     fitGrid(board);
     if(document.fonts && document.fonts.load){
       try{ document.fonts.load('400 40px "Dela Gothic One"', '¥0123456789,買取').then(function(){ fitGrid(board); }).catch(function(){}); }catch(e){}
+      try{ document.fonts.load('900 40px "Noto Sans JP"').then(function(){ fitGrid(board); }).catch(function(){}); }catch(e){}   // 追加文字の幅計測を正確に
     }
     setTimeout(function(){ fitGrid(board); }, 180);   // 保険
   }
@@ -744,7 +748,7 @@
       var rushc=(it.rushPrice!=null)? '<div class="refc">¥'+yen(it.rushPrice)+'</div>' : '';
       var cl=((it.code&&String(it.code).trim())||(it.rarity&&String(it.rarity).trim()))
         ? '<div class="codelbl">'+esc([(it.code||'').trim(),(it.rarity||'').trim()].filter(Boolean).join(' '))+'</div>' : '';
-      var nt=(it.note&&String(it.note).trim())? '<div class="cardnote">'+esc(String(it.note).trim())+'</div>' : '';
+      var nt=(it.note&&String(it.note).trim())? '<div class="cardnote"><span>'+esc(String(it.note).trim())+'</span></div>' : '';
       cell.innerHTML=
         '<div class="drag" title="ドラッグで移動">⠿</div>'+
         (it.psa?'<img class="psaBadge" src="'+PSA_BADGE+'" alt="PSA10">':'')+
