@@ -81,6 +81,7 @@
     cursor:grab; touch-action:none; user-select:none; z-index:3}
   .ref{position:absolute; left:0; right:0; bottom:3px; font-size:11px; color:#7fd0a0; text-align:center; pointer-events:none}
   .cell.dropzone{outline:2px dashed var(--gold); outline-offset:-2px}
+  .sheetWrap.drop-board{ outline:3px dashed var(--gold); outline-offset:-3px; background:#171207; }
   body.exporting .rm, body.exporting .ed, body.exporting .drag, body.exporting .ref{display:none}
 
   .ft{flex:none; display:flex; justify-content:center; align-items:center; gap:16px; padding-top:8px}
@@ -405,8 +406,9 @@
   /* カード上の追加文字（白背景・黒文字）。位置(bottom)とフォントはfitGridが値段バナーの真上に合わせて調整 */
   .cardnote{ position:absolute !important; bottom:40% !important; left:50% !important; transform:translateX(-50%) !important; z-index:6 !important;
     background:#fff !important; color:#000 !important; font-family:"Noto Sans JP",sans-serif !important; font-weight:900 !important;
-    padding:3px 12px !important; border-radius:8px !important; max-width:96% !important; text-align:center !important; line-height:1.12 !important;
-    white-space:nowrap !important; overflow:hidden !important; text-overflow:ellipsis !important; box-shadow:0 2px 5px rgba(0,0,0,.4) !important; }
+    padding:3px 12px !important; border-radius:8px !important; max-width:90% !important; text-align:center !important; line-height:1.15 !important;
+    box-sizing:border-box !important; white-space:normal !important; overflow-wrap:break-word !important; word-break:break-word !important;
+    box-shadow:0 2px 5px rgba(0,0,0,.4) !important; }
   .g1 .cardnote,.g2 .cardnote{ font-size:30px !important } .g3 .cardnote,.g4 .cardnote{ font-size:22px !important }
   .g5 .cardnote,.g6 .cardnote{ font-size:17px !important } .g7 .cardnote,.g8 .cardnote,.g9 .cardnote{ font-size:13px !important }
   /* 文字を付けたカードは、画面用の参考価格(出力時は非表示)を隠して重なりを防ぐ */
@@ -608,18 +610,19 @@
         while(g++<24){ if(amt.scrollWidth<=(imgW-14) || fs<=8) break; fs=Math.max(8, fs-2); pr.style.setProperty('font-size', fs+'px','important'); }
       }
       if(fs<minFs) minFs=fs;
-      // 追加文字(cardnote): 値段バナーの真上。カード幅に必ず収まるようフォント自動縮小(はみ出し・見切れ防止)
+      // 追加文字(cardnote): 値段バナーの真上。文字数からカード幅に1行で収まるフォントを決定論的に計算
+      // (実測に頼らないので画面と画像出力が必ず一致。全角幅の環境差も余裕(6%)で吸収)
       var cn=cells[i].querySelector('.cardnote');
       if(cn){
         cn.style.setProperty('top','auto','important');
         cn.style.setProperty('bottom', Math.round(imgH*0.07 + bh + imgH*0.008)+'px','important');
-        var noteMaxW=Math.max(40, Math.round(imgW*0.90));
-        cn.style.setProperty('max-width', noteMaxW+'px','important');
-        // html2canvasの文字幅ズレ対策で15%の余裕を持って収める(左端カードの見切れ防止)
-        var fitW=Math.round(noteMaxW*0.85);
-        var cfs=Math.max(10, Math.round(bh*0.42));        // 大きめから開始
+        cn.style.setProperty('max-width', Math.round(imgW*0.90)+'px','important');
+        var txt=cn.textContent||''; var len=Array.from(txt).length||1;
+        var contentW=Math.max(24, Math.round(imgW*0.90)-24);     // パディング分を差し引いた実効幅
+        var byLen=Math.floor(contentW/(len*1.28));               // html2canvasの幅増(約28%)を見込んで1行に収める
+        var cfs=Math.min(Math.round(bh*0.42), byLen);
+        if(cfs<10) cfs=10;
         cn.style.setProperty('font-size', cfs+'px','important');
-        var gc=0; while(cn.scrollWidth>fitW && cfs>9 && gc++<60){ cfs-=1; cn.style.setProperty('font-size', cfs+'px','important'); }
       }
     }
     for(var i=0;i<cells.length;i++){ var pr=cells[i].querySelector('.pr'); if(pr) pr.style.setProperty('font-size', minFs+'px','important'); }
@@ -879,8 +882,6 @@
     var el=document.getElementById('epList'); if(!el) return;
     var list=items.slice(0,MAX);
     document.getElementById('epCount').textContent='('+list.length+'枚)';
-    var others=sheets.filter(function(x){ return x!==act(); });
-    var moveOpts=others.map(function(x){ return '<option value="'+x.id+'">→ '+esc(x.name)+'</option>'; }).join('');
     el.innerHTML = list.map(function(it,i){
       return '<div class="epRow" draggable="true" data-i="'+i+'">'+
         '<span class="epdrag" title="ドラッグで移動">⠿</span>'+
@@ -889,7 +890,6 @@
         '<span class="epy">¥</span><input class="epprice" type="text" inputmode="numeric" value="'+(isNum(it.buy)?yen(it.buy):'')+'" data-i="'+i+'" oninput="epPrice('+i+',this)" onkeydown="epPriceKey(event,'+i+')">'+
         (it.rushPrice!=null?'<button class="epbtn ep-rush'+(it.sameRush?' on':'')+'" title="ラッシュ価格¥'+yen(it.rushPrice)+'と同額（もう一度押すと解除）" onclick="rushSame('+i+')">同額'+(it.sameRush?'中':'')+'</button>':'')+
         '<input class="epbtn ep-note" value="'+esc(it.note||'')+'" placeholder="文字" title="カードに表示する文字（白背景・黒文字）" oninput="epNote('+i+',this)">'+
-        (others.length?('<select class="epbtn ep-move" title="別の表へ移動" onchange="moveCardTo('+i+',this.value); this.selectedIndex=0;"><option value="">別表へ</option>'+moveOpts+'</select>'):'')+
         '<button class="epbtn ep-im" onclick="changeImg('+i+')">画像</button>'+
         '<button class="epbtn ep-psa'+(it.psa?' on':'')+'" onclick="togglePsa('+i+')">PSA</button>'+
         '<button class="epbtn ep-x" onclick="removeRow('+i+')">×</button>'+
@@ -1223,19 +1223,40 @@
       dragSheet=sheets[si]; dragIdx=+cell.getAttribute('data-idx'); dragCell=cell; cell.classList.add('dragging');
       document.addEventListener('pointermove', onMove); document.addEventListener('pointerup', onUp);
     });
-    function rowsOf(){ return dragSheet && dragSheet._rows; }
-    function cellAt(x,y){ var el=document.elementFromPoint(x,y); return (el&&el.closest)? el.closest('.cell') : null; }
+    function clearHi(){
+      Array.prototype.forEach.call(ws.querySelectorAll('.cell.dropzone'),function(x){ x.classList.remove('dropzone'); });
+      Array.prototype.forEach.call(ws.querySelectorAll('.sheetWrap.drop-board'),function(x){ x.classList.remove('drop-board'); });
+    }
+    // カーソル位置の「移動先ボード」と「対象セル」を特定（別ボードでもOK）
+    function targetAt(x,y){
+      var el=document.elementFromPoint(x,y); if(!el||!el.closest) return null;
+      var wrap=el.closest('.sheetWrap'); if(!wrap) return null;
+      var si=sheetIndexByEl(wrap); if(si<0) return null;
+      return { si:si, sheet:sheets[si], wrap:wrap, cell:el.closest('.cell') };
+    }
     function onMove(e){
-      var rows=rowsOf(); if(!rows) return;
-      var c=cellAt(e.clientX,e.clientY);
-      Array.prototype.forEach.call(rows.querySelectorAll('.cell'),function(x){ x.classList.remove('dropzone'); });
-      if(c && c!==dragCell && rows.contains(c)) c.classList.add('dropzone');
+      clearHi(); if(!dragSheet) return;
+      var t=targetAt(e.clientX,e.clientY); if(!t) return;
+      if(t.sheet===dragSheet){ if(t.cell && t.cell!==dragCell) t.cell.classList.add('dropzone'); }
+      else { t.wrap.classList.add('drop-board'); if(t.cell) t.cell.classList.add('dropzone'); }  // 別ボードへ移動
     }
     function onUp(e){
       document.removeEventListener('pointermove', onMove); document.removeEventListener('pointerup', onUp);
-      var rows=rowsOf(); var c=cellAt(e.clientX,e.clientY);
-      if(dragIdx!=null && c && rows && rows.contains(c)){ var to=+c.getAttribute('data-idx'); if(!isNaN(to) && to!==dragIdx){ var m=dragSheet.items.splice(dragIdx,1)[0]; dragSheet.items.splice(to,0,m); } }
-      var ds=dragSheet; dragIdx=null; dragCell=null; dragSheet=null; if(ds) renderSheet(ds);
+      var t=targetAt(e.clientX,e.clientY); var ds=dragSheet, di=dragIdx;
+      clearHi(); dragIdx=null; dragCell=null; dragSheet=null;
+      if(di==null || !ds){ if(ds) renderSheet(ds); return; }
+      if(t && t.sheet===ds){                       // 同じ表内で並べ替え
+        if(t.cell){ var to=+t.cell.getAttribute('data-idx'); if(!isNaN(to) && to!==di){ var m=ds.items.splice(di,1)[0]; ds.items.splice(to,0,m); } }
+        renderSheet(ds);
+      } else if(t && t.sheet){                      // 別の表へ移動
+        if(t.sheet.items.length>=MAX){ setStatus('移動先は最大'+MAX+'件までです。',true); renderSheet(ds); return; }
+        var card=ds.items.splice(di,1)[0];
+        var to2=t.cell? +t.cell.getAttribute('data-idx') : t.sheet.items.length;
+        if(isNaN(to2)||to2<0||to2>t.sheet.items.length) to2=t.sheet.items.length;
+        t.sheet.items.splice(to2,0,card);
+        renderSheet(ds); renderSheet(t.sheet);
+        setStatus('「'+t.sheet.name+'」へ '+(card.name||'カード')+' を移動しました。');
+      } else { renderSheet(ds); }
     }
   })();
 
