@@ -404,13 +404,11 @@
   .ep-move{ background:#0b0b0b; color:#F7F4EC; border:1px solid #3a3a3a; border-radius:6px; padding:5px 6px; font-size:11px; max-width:92px; }
   .ep-note{ background:#fff; color:#000; border:1px solid #3a3a3a; border-radius:6px; padding:5px 6px; font-size:12px; width:90px; }
   /* カード上の追加文字（白背景・黒文字）。位置(bottom)とフォントはfitGridが値段バナーの真上に合わせて調整 */
-  .cardnote{ position:absolute !important; bottom:40% !important; left:50% !important; transform:translateX(-50%) !important; z-index:6 !important;
-    background:#fff !important; color:#000 !important; font-family:"Noto Sans JP",sans-serif !important; font-weight:900 !important;
-    padding:3px 12px !important; border-radius:8px !important; max-width:90% !important; text-align:center !important; line-height:1.15 !important;
-    box-sizing:border-box !important; white-space:normal !important; overflow-wrap:break-word !important; word-break:break-word !important;
-    box-shadow:0 2px 5px rgba(0,0,0,.4) !important; }
-  .g1 .cardnote,.g2 .cardnote{ font-size:30px !important } .g3 .cardnote,.g4 .cardnote{ font-size:22px !important }
-  .g5 .cardnote,.g6 .cardnote{ font-size:17px !important } .g7 .cardnote,.g8 .cardnote,.g9 .cardnote{ font-size:13px !important }
+  /* 追加文字: 背景なし・1行・カード中央・白文字＋黒縁取り(縁取りと位置/サイズはfitGridが設定) */
+  .cardnote{ position:absolute !important; top:50% !important; left:50% !important; transform:translate(-50%,-50%) !important; z-index:6 !important;
+    background:transparent !important; color:#fff !important; font-family:"Noto Sans JP",sans-serif !important; font-weight:900 !important;
+    padding:0 !important; border-radius:0 !important; max-width:96% !important; text-align:center !important; line-height:1.1 !important;
+    white-space:nowrap !important; box-shadow:none !important; }
   /* 文字を付けたカードは、画面用の参考価格(出力時は非表示)を隠して重なりを防ぐ */
   .cardnote ~ .refc{ display:none !important; }
   /* 型番ラベルは画面編集用。画像出力時は非表示 */
@@ -610,19 +608,20 @@
         while(g++<24){ if(amt.scrollWidth<=(imgW-14) || fs<=8) break; fs=Math.max(8, fs-2); pr.style.setProperty('font-size', fs+'px','important'); }
       }
       if(fs<minFs) minFs=fs;
-      // 追加文字(cardnote): 値段バナーの真上。文字数からカード幅に1行で収まるフォントを決定論的に計算
-      // (実測に頼らないので画面と画像出力が必ず一致。全角幅の環境差も余裕(6%)で吸収)
+      // 追加文字(cardnote): 背景なし・1行・カード中央・白文字＋黒縁取り
       var cn=cells[i].querySelector('.cardnote');
       if(cn){
-        cn.style.setProperty('top','auto','important');
-        cn.style.setProperty('bottom', Math.round(imgH*0.07 + bh + imgH*0.008)+'px','important');
-        cn.style.setProperty('max-width', Math.round(imgW*0.90)+'px','important');
         var txt=cn.textContent||''; var len=Array.from(txt).length||1;
-        var contentW=Math.max(24, Math.round(imgW*0.90)-24);     // パディング分を差し引いた実効幅
-        var byLen=Math.floor(contentW/(len*1.28));               // html2canvasの幅増(約28%)を見込んで1行に収める
-        var cfs=Math.min(Math.round(bh*0.42), byLen);
+        var maxLineW=Math.max(24, Math.round(imgW*0.96));
+        var byLen=Math.floor(maxLineW/(len*1.30));               // html2canvasの幅増を見込んで必ず1行に収める
+        var cfs=Math.min(Math.round(bh*0.50), byLen);
         if(cfs<10) cfs=10;
         cn.style.setProperty('font-size', cfs+'px','important');
+        cn.style.setProperty('max-width', maxLineW+'px','important');
+        // 黒縁取り(全方向)で白文字を縁取り。太さはフォントに比例
+        var ow=Math.max(2, Math.min(4, Math.round(cfs*0.09)));
+        var sh=[]; for(var dx=-ow;dx<=ow;dx++){ for(var dy=-ow;dy<=ow;dy++){ if(dx||dy) sh.push(dx+'px '+dy+'px 0 #000'); } }
+        cn.style.setProperty('text-shadow', sh.join(','),'important');
       }
     }
     for(var i=0;i<cells.length;i++){ var pr=cells[i].querySelector('.pr'); if(pr) pr.style.setProperty('font-size', minFs+'px','important'); }
